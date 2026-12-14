@@ -18,7 +18,7 @@ except ImportError:
     Image = None
 
 APP_NAME = "MiniCraft Launcher"
-APP_VERSION = "2.1"
+APP_VERSION = "2.2"
 BASE_DIR = Path(__file__).resolve().parent
 ASSET_DIR = BASE_DIR / "assets"
 BACKGROUND_PATH = ASSET_DIR / "background.png"
@@ -82,9 +82,9 @@ def total_ram_gb():
             status = MEMORYSTATUSEX()
             status.dwLength = ctypes.sizeof(status)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return max(4, round(status.ullTotalPhys / (1024 ** 3)))
+                return max(2, int(status.ullTotalPhys / (1024 ** 3)))
         if hasattr(os, "sysconf"):
-            return max(4, round(
+            return max(2, int(
                 os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024 ** 3)
             ))
     except Exception:
@@ -93,7 +93,7 @@ def total_ram_gb():
 
 
 TOTAL_RAM = total_ram_gb()
-MAX_RAM = max(2, min(16, TOTAL_RAM - 1))
+MAX_RAM = max(2, min(16, TOTAL_RAM - 2))
 
 
 def load_config():
@@ -176,9 +176,15 @@ def set_status(message, error=False):
     ))
 
 
-def set_progress(value):
-    value = max(0.0, min(1.0, float(value)))
-    ui(lambda: progress_bar.set(value))
+def set_progress(value, maximum=1):
+    try:
+        maximum = float(maximum)
+        value = float(value)
+        fraction = value / maximum if maximum > 0 else 0.0
+        fraction = max(0.0, min(1.0, fraction))
+        ui(lambda: progress_bar.set(fraction))
+    except (TypeError, ValueError):
+        logging.exception("Invalid installation progress value")
 
 
 def refresh_background(event=None):
@@ -394,19 +400,36 @@ play_button = ctk.CTkButton(
     text_color="#06150B", command=lambda: install_and_launch()
 )
 play_button.pack(fill="x", padx=25, pady=(0, 8))
+action_row = ctk.CTkFrame(main_panel, fg_color="transparent")
+action_row.pack(fill="x", padx=25)
+action_row.grid_columnconfigure((0, 1), weight=1)
+
 save_button = ctk.CTkButton(
-    main_panel, text="SAVE SETTINGS",
-    height=34, corner_radius=9,
-    font=("Arial", 10, "bold"),
+    action_row, text="SAVE SETTINGS",
+    height=36, corner_radius=9,
+    font=("Segoe UI", 10, "bold"),
     fg_color=C["panel3"], hover_color=C["border"],
     text_color=C["white"], command=lambda: save_preferences(True)
 )
-save_button.pack(fill="x", padx=25)
+save_button.grid(row=0, column=0, sticky="ew", padx=(0, 5))
+
+open_folder_button = ctk.CTkButton(
+    action_row, text="OPEN GAME FOLDER",
+    height=36, corner_radius=9,
+    font=("Segoe UI", 10, "bold"),
+    fg_color=C["panel3"], hover_color=C["purple_hover"],
+    text_color=C["white"], command=lambda: open_game_folder()
+)
+open_folder_button.grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
 ctk.CTkLabel(
-    main_panel, text="MINICRAFT 2.0  •  OFFLINE PROFILE",
-    font=("Arial", 8, "bold"), text_color=C["muted2"]
-).pack(side="bottom", pady=13)
+    main_panel, text="MINICRAFT 2.2  •  OFFLINE PROFILE",
+    font=("Segoe UI", 8, "bold"), text_color=C["muted2"]
+).pack(side="bottom", pady=(5, 2))
+ctk.CTkLabel(
+    main_panel, text="برادر کوچیکه ممد کرفت",
+    font=("Segoe UI", 13, "bold"), text_color=C["orange"]
+).pack(side="bottom", pady=(0, 12))
 
 # Gaming HUD on the artwork side
 hero = ctk.CTkFrame(
@@ -448,6 +471,22 @@ for title, value, color in [
                  text_color=color).pack(padx=13, pady=(0, 8))
 
 
+def open_game_folder():
+    try:
+        GAME_DIR.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(str(GAME_DIR))
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(GAME_DIR)])
+        else:
+            subprocess.Popen(["xdg-open", str(GAME_DIR)])
+        set_status("Minecraft game folder opened.")
+    except Exception as error:
+        logging.exception("Could not open Minecraft game folder")
+        set_status(f"Could not open game folder: {error}", True)
+        messagebox.showerror("Folder could not be opened", str(error))
+
+
 def load_versions():
     refresh_button.configure(state="disabled")
     version_box.configure(state="disabled")
@@ -477,10 +516,11 @@ def load_versions():
             ui(finish)
         except Exception as error:
             logging.exception("Version list request failed")
-            ui(lambda: (
+            error_message = str(error)
+            ui(lambda message=error_message: (
                 version_box.configure(state="normal"),
                 refresh_button.configure(state="normal"),
-                set_status(f"Could not load versions: {error}", True)
+                set_status(f"Could not load versions: {message}", True)
             ))
     threading.Thread(target=worker, daemon=True).start()
 
@@ -535,6 +575,7 @@ def install_and_launch():
     play_button.configure(state="disabled", text="PREPARING MINECRAFT...")
     refresh_button.configure(state="disabled")
     save_button.configure(state="disabled")
+    open_folder_button.configure(state="disabled")
     set_progress(0)
     set_status(f"Preparing Minecraft {version} with {ram} GB RAM...")
 
@@ -548,16 +589,23 @@ def install_and_launch():
             def on_status(value):
                 set_status(str(value))
 
+            progress_state = {"maximum": 0}
+
             def on_progress(value):
+                set_progress(value, progress_state["maximum"])
+
+            def on_maximum(value):
                 try:
-                    set_progress(float(value) / 100.0)
+                    progress_state["maximum"] = int(value)
+                    if progress_state["maximum"] > 0:
+                        set_progress(0, progress_state["maximum"])
                 except (TypeError, ValueError):
-                    pass
+                    logging.exception("Invalid installation progress maximum")
 
             callback = {
                 "setStatus": on_status,
                 "setProgress": on_progress,
-                "setMax": lambda value: None,
+                "setMax": on_maximum,
             }
 
             set_status("Downloading or checking game files...")
@@ -605,6 +653,7 @@ def install_and_launch():
                 play_button.configure(state="normal", text="▶   PLAY MINECRAFT")
                 refresh_button.configure(state="normal")
                 save_button.configure(state="normal")
+                open_folder_button.configure(state="normal")
             ui(finish)
 
     threading.Thread(target=worker, daemon=True).start()
