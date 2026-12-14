@@ -402,7 +402,8 @@ play_button = ctk.CTkButton(
 play_button.pack(fill="x", padx=25, pady=(0, 8))
 action_row = ctk.CTkFrame(main_panel, fg_color="transparent")
 action_row.pack(fill="x", padx=25)
-action_row.grid_columnconfigure((0, 1), weight=1)
+action_row.grid_columnconfigure(0, weight=1)
+action_row.grid_columnconfigure(1, weight=1)
 
 save_button = ctk.CTkButton(
     action_row, text="SAVE SETTINGS",
