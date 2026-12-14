@@ -1,0 +1,19 @@
+# Local launcher preferences and logs
+launcher_config.json
+launcher_config.tmp
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build artifacts
+build/
+dist/
+*.spec
+
+# IDE
+.vscode/
+.idea/
