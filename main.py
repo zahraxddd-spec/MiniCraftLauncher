@@ -3,22 +3,31 @@ import minecraft_launcher_lib as mc
 import subprocess
 import threading
 import uuid
-import os
 import json
 import logging
 import re
+import os
+import sys
+import ctypes
 from pathlib import Path
 from tkinter import messagebox
 
-# MiniCraft Launcher - offline edition
-# Preferences are stored locally. No passwords or access tokens are collected.
+try:
+    from PIL import Image, ImageEnhance, ImageDraw, ImageOps
+except ImportError:
+    Image = None
 
 APP_NAME = "MiniCraft Launcher"
+APP_VERSION = "2.0"
 BASE_DIR = Path(__file__).resolve().parent
+ASSET_DIR = BASE_DIR / "assets"
+BACKGROUND_PATH = ASSET_DIR / "background.png"
+ICON_PATH = ASSET_DIR / "minicraft.ico"
 GAME_DIR = Path(mc.utils.get_minecraft_directory())
 CONFIG_PATH = BASE_DIR / "launcher_config.json"
 LOG_DIR = BASE_DIR / "logs"
 LOG_DIR.mkdir(exist_ok=True)
+
 logging.basicConfig(
     filename=LOG_DIR / "launcher.log",
     level=logging.INFO,
@@ -29,67 +38,128 @@ logging.basicConfig(
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("green")
 
-COLORS = {
-    "bg": "#0B1020",
-    "panel": "#121B2E",
-    "panel_2": "#18243A",
-    "accent": "#55E68A",
-    "accent_hover": "#35C96D",
-    "text": "#F4F7FB",
-    "muted": "#9BAAC0",
-    "border": "#2B3A53",
-    "danger": "#FF6B75",
+C = {
+    "bg": "#080D18",
+    "panel": "#0B1423",
+    "panel2": "#111E30",
+    "panel3": "#17283B",
+    "green": "#65F09A",
+    "green_hover": "#42D87B",
+    "orange": "#FF8B42",
+    "white": "#F5F8FC",
+    "muted": "#A8B6C8",
+    "muted2": "#71839A",
+    "border": "#31445A",
+    "red": "#FF6878",
 }
 
 DEFAULTS = {
     "username": "Fox_Player",
     "version": "",
     "server": "",
-    "window_width": 1040,
-    "window_height": 720,
+    "ram_gb": 3,
 }
+
+
+def total_ram_gb():
+    try:
+        if os.name == "nt":
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            status = MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return max(4, round(status.ullTotalPhys / (1024 ** 3)))
+        if hasattr(os, "sysconf"):
+            return max(4, round(
+                os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / (1024 ** 3)
+            ))
+    except Exception:
+        logging.exception("Could not detect system memory")
+    return 8
+
+
+TOTAL_RAM = total_ram_gb()
+MAX_RAM = max(2, min(16, TOTAL_RAM - 1))
 
 
 def load_config():
     try:
         if CONFIG_PATH.exists():
-            with CONFIG_PATH.open("r", encoding="utf-8") as file:
-                data = json.load(file)
-            if isinstance(data, dict):
-                return {**DEFAULTS, **data}
-    except (OSError, json.JSONDecodeError) as error:
-        logging.warning("Could not read settings: %s", error)
+            with CONFIG_PATH.open("r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                return {**DEFAULTS, **saved}
+    except (OSError, json.JSONDecodeError):
+        logging.exception("Settings file could not be read")
     return DEFAULTS.copy()
 
 
 def save_config(data):
-    safe_data = {
+    safe = {
         "username": str(data.get("username", DEFAULTS["username"]))[:16],
         "version": str(data.get("version", ""))[:40],
         "server": str(data.get("server", ""))[:255],
-        "window_width": 1040,
-        "window_height": 720,
+        "ram_gb": int(max(2, min(MAX_RAM, int(data.get("ram_gb", 3))))),
     }
     temporary = CONFIG_PATH.with_suffix(".tmp")
-    with temporary.open("w", encoding="utf-8") as file:
-        json.dump(safe_data, file, ensure_ascii=False, indent=2)
+    with temporary.open("w", encoding="utf-8") as f:
+        json.dump(safe, f, ensure_ascii=False, indent=2)
     temporary.replace(CONFIG_PATH)
 
 
+def create_window_icon():
+    if Image is None or not BACKGROUND_PATH.exists():
+        return
+    try:
+        source = Image.open(BACKGROUND_PATH).convert("RGB")
+        w, h = source.size
+        # The artwork's fox and adventurer sit in the left half.
+        crop = source.crop((int(w * .18), int(h * .35), int(w * .68), int(h * .95)))
+        icon = ImageOps.fit(crop, (256, 256), method=Image.Resampling.LANCZOS)
+        mask = Image.new("L", (256, 256), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((5, 5, 251, 251), radius=48, fill=255)
+        icon.putalpha(mask)
+        ASSET_DIR.mkdir(exist_ok=True)
+        icon.save(ICON_PATH, format="ICO", sizes=[(256, 256), (128, 128), (64, 64), (32, 32)])
+    except Exception:
+        logging.exception("Could not create launcher icon")
+
+
 config = load_config()
+saved_ram = int(config.get("ram_gb", DEFAULTS["ram_gb"]))
+saved_ram = max(2, min(MAX_RAM, saved_ram))
+
 app = ctk.CTk()
-app.title(APP_NAME)
-app.geometry("1040x720")
-app.minsize(900, 650)
-app.configure(fg_color=COLORS["bg"])
+app.title(f"{APP_NAME}  |  {APP_VERSION}")
+app.geometry("1180x760")
+app.minsize(980, 680)
+app.configure(fg_color=C["bg"])
+
+try:
+    create_window_icon()
+    if ICON_PATH.exists():
+        app.iconbitmap(str(ICON_PATH))
+except Exception:
+    logging.exception("Could not set window icon")
 
 busy = False
-versions_loaded = False
 version_values = []
+background_photo = None
+resize_job = None
 
 
 def ui(callback):
-    """Schedule a UI update safely from a worker thread."""
     try:
         if app.winfo_exists():
             app.after(0, callback)
@@ -99,8 +169,7 @@ def ui(callback):
 
 def set_status(message, error=False):
     ui(lambda: status_label.configure(
-        text=message,
-        text_color=COLORS["danger"] if error else COLORS["muted"]
+        text=message, text_color=C["red"] if error else C["muted"]
     ))
 
 
@@ -109,228 +178,235 @@ def set_progress(value):
     ui(lambda: progress_bar.set(value))
 
 
-def save_preferences():
+def refresh_background(event=None):
+    global background_photo, resize_job
+    if Image is None or not BACKGROUND_PATH.exists():
+        return
+    if resize_job:
+        try:
+            app.after_cancel(resize_job)
+        except Exception:
+            pass
+
+    def render():
+        global background_photo
+        try:
+            width = max(980, app.winfo_width())
+            height = max(680, app.winfo_height())
+            image = Image.open(BACKGROUND_PATH).convert("RGB")
+            image = ImageOps.fit(image, (width, height), method=Image.Resampling.LANCZOS)
+            image = ImageEnhance.Brightness(image).enhance(0.53)
+            # Deep navy fade on the left keeps text readable while the castle remains visible.
+            overlay = Image.new("RGBA", image.size, (5, 12, 24, 0))
+            pixels = overlay.load()
+            for x in range(width):
+                alpha = int(205 * max(0, 1 - x / (width * .82)) ** 1.45)
+                for y in range(height):
+                    pixels[x, y] = (5, 12, 24, alpha)
+            image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
+            background_photo = ctk.CTkImage(
+                light_image=image, dark_image=image, size=(width, height)
+            )
+            background_label.configure(image=background_photo)
+        except Exception:
+            logging.exception("Background rendering failed")
+
+    resize_job = app.after(180, render)
+
+
+def save_preferences(show_message=False):
     data = {
         "username": username_entry.get().strip(),
         "version": version_box.get().strip(),
         "server": server_entry.get().strip(),
+        "ram_gb": int(round(ram_slider.get())),
     }
     try:
         save_config(data)
+        if show_message:
+            set_status("Settings saved on this computer.")
     except OSError as error:
-        logging.exception("Saving preferences failed")
+        logging.exception("Could not save settings")
         set_status(f"Could not save settings: {error}", True)
 
 
-def make_card(parent, title, subtitle=None):
-    card = ctk.CTkFrame(
-        parent, fg_color=COLORS["panel"], corner_radius=18,
-        border_width=1, border_color=COLORS["border"]
+def card(parent, title, subtitle=None):
+    frame = ctk.CTkFrame(
+        parent, fg_color=C["panel"], corner_radius=18,
+        border_width=1, border_color=C["border"]
     )
     ctk.CTkLabel(
-        card, text=title, font=("Arial", 17, "bold"),
-        text_color=COLORS["text"]
-    ).pack(anchor="w", padx=22, pady=(18, 3))
+        frame, text=title, font=("Arial", 12, "bold"),
+        text_color=C["green"]
+    ).pack(anchor="w", padx=20, pady=(17, 3))
     if subtitle:
         ctk.CTkLabel(
-            card, text=subtitle, font=("Arial", 11),
-            text_color=COLORS["muted"]
-        ).pack(anchor="w", padx=22, pady=(0, 12))
-    return card
+            frame, text=subtitle, font=("Arial", 10),
+            text_color=C["muted"]
+        ).pack(anchor="w", padx=20, pady=(0, 12))
+    return frame
 
 
-# -------------------- HEADER --------------------
+# Full-screen artwork layer
+background_label = ctk.CTkLabel(app, text="", fg_color=C["bg"])
+background_label.place(x=0, y=0, relwidth=1, relheight=1)
+app.bind("<Configure>", refresh_background)
 
-header = ctk.CTkFrame(app, fg_color=COLORS["panel"], corner_radius=18,
-                      border_width=1, border_color=COLORS["border"])
-header.pack(fill="x", padx=24, pady=(22, 16))
+# Main left-side control surface
+main_panel = ctk.CTkFrame(
+    app, width=430, fg_color=C["panel"], corner_radius=0,
+    border_width=1, border_color=C["border"]
+)
+main_panel.place(x=24, y=24, relheight=0.93)
+main_panel.pack_propagate(False)
 
-brand = ctk.CTkFrame(header, fg_color="transparent")
-brand.pack(side="left", padx=24, pady=17)
-
+# Brand
+brand = ctk.CTkFrame(main_panel, fg_color="transparent")
+brand.pack(fill="x", padx=25, pady=(24, 16))
 ctk.CTkLabel(
     brand, text="🦊  MINICRAFT",
-    font=("Arial", 29, "bold"), text_color=COLORS["accent"]
+    font=("Arial", 29, "bold"), text_color=C["green"]
 ).pack(anchor="w")
 ctk.CTkLabel(
-    brand, text="JAVA EDITION  •  OFFLINE PROFILE",
-    font=("Arial", 10, "bold"), text_color=COLORS["muted"]
+    brand, text="JAVA EDITION  •  OFFLINE SURVIVAL",
+    font=("Arial", 9, "bold"), text_color=C["muted"]
 ).pack(anchor="w", pady=(3, 0))
+ctk.CTkFrame(main_panel, height=1, fg_color=C["border"]).pack(fill="x", padx=24, pady=(0, 14))
 
-header_right = ctk.CTkFrame(header, fg_color="transparent")
-header_right.pack(side="right", padx=22, pady=20)
+# Player
 ctk.CTkLabel(
-    header_right, text="MINECRAFT LAUNCHER",
-    font=("Arial", 11, "bold"), text_color=COLORS["muted"]
-).pack(anchor="e")
-ctk.CTkLabel(
-    header_right, text="A cleaner way to play.",
-    font=("Arial", 12), text_color=COLORS["text"]
-).pack(anchor="e", pady=(4, 0))
-
-
-# -------------------- MAIN CONTENT --------------------
-
-content = ctk.CTkFrame(app, fg_color="transparent")
-content.pack(fill="both", expand=True, padx=24, pady=2)
-content.grid_columnconfigure(0, weight=3)
-content.grid_columnconfigure(1, weight=2)
-content.grid_rowconfigure(0, weight=1)
-
-left = ctk.CTkFrame(content, fg_color="transparent")
-left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-right = ctk.CTkFrame(content, fg_color="transparent")
-right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-
-profile_card = make_card(
-    left, "PLAYER PROFILE",
-    "Your local offline player identity"
-)
-profile_card.pack(fill="x", pady=(0, 14))
-
+    main_panel, text="PLAYER NAME", font=("Arial", 10, "bold"),
+    text_color=C["muted"]
+).pack(anchor="w", padx=27, pady=(4, 6))
 username_entry = ctk.CTkEntry(
-    profile_card, height=44, corner_radius=11,
-    placeholder_text="Minecraft username",
-    fg_color=COLORS["panel_2"], border_color=COLORS["border"],
-    text_color=COLORS["text"], font=("Arial", 13)
+    main_panel, height=43, corner_radius=10,
+    placeholder_text="Enter your Minecraft name",
+    fg_color=C["panel2"], border_color=C["border"],
+    text_color=C["white"], font=("Arial", 12)
 )
-username_entry.pack(fill="x", padx=22, pady=(0, 18))
-username_entry.insert(0, config.get("username", DEFAULTS["username"]))
+username_entry.pack(fill="x", padx=25)
+username_entry.insert(0, config.get("username", "Fox_Player"))
 
-game_card = make_card(
-    left, "GAME SETTINGS",
-    "Choose a release version and an optional server"
-)
-game_card.pack(fill="x", pady=(0, 14))
-
+# Version selector
 ctk.CTkLabel(
-    game_card, text="MINECRAFT VERSION",
-    font=("Arial", 10, "bold"), text_color=COLORS["muted"]
-).pack(anchor="w", padx=22, pady=(0, 6))
-
-version_row = ctk.CTkFrame(game_card, fg_color="transparent")
-version_row.pack(fill="x", padx=22, pady=(0, 14))
+    main_panel, text="GAME VERSION", font=("Arial", 10, "bold"),
+    text_color=C["muted"]
+).pack(anchor="w", padx=27, pady=(16, 6))
+version_row = ctk.CTkFrame(main_panel, fg_color="transparent")
+version_row.pack(fill="x", padx=25)
 version_row.grid_columnconfigure(0, weight=1)
-
 version_box = ctk.CTkComboBox(
-    version_row, values=["Loading versions..."], height=43,
-    corner_radius=11, fg_color=COLORS["panel_2"],
-    border_color=COLORS["border"], button_color="#238B50",
-    button_hover_color=COLORS["accent_hover"],
-    text_color=COLORS["text"], font=("Arial", 12),
-    state="readonly"
+    version_row, values=["Loading versions..."], height=42,
+    corner_radius=10, state="readonly",
+    fg_color=C["panel2"], border_color=C["border"],
+    button_color="#247C50", button_hover_color=C["green_hover"],
+    text_color=C["white"], font=("Arial", 12)
 )
 version_box.grid(row=0, column=0, sticky="ew", padx=(0, 8))
 if config.get("version"):
     version_box.set(config["version"])
-
 refresh_button = ctk.CTkButton(
-    version_row, text="↻", width=48, height=43,
-    corner_radius=11, font=("Arial", 20, "bold"),
-    fg_color=COLORS["panel_2"], hover_color=COLORS["border"],
-    command=lambda: load_versions()
+    version_row, text="↻", width=45, height=42,
+    corner_radius=10, fg_color=C["panel3"],
+    hover_color=C["border"], text_color=C["green"],
+    font=("Arial", 20, "bold"), command=lambda: load_versions()
 )
 refresh_button.grid(row=0, column=1)
 
+# RAM selector
+ram_header = ctk.CTkFrame(main_panel, fg_color="transparent")
+ram_header.pack(fill="x", padx=27, pady=(18, 3))
 ctk.CTkLabel(
-    game_card, text="SERVER ADDRESS  (OPTIONAL)",
-    font=("Arial", 10, "bold"), text_color=COLORS["muted"]
-).pack(anchor="w", padx=22, pady=(0, 6))
-
-server_entry = ctk.CTkEntry(
-    game_card, height=43, corner_radius=11,
-    placeholder_text="example.server.net:25565",
-    fg_color=COLORS["panel_2"], border_color=COLORS["border"],
-    text_color=COLORS["text"], font=("Arial", 12)
+    ram_header, text="ALLOCATED RAM",
+    font=("Arial", 10, "bold"), text_color=C["muted"]
+).pack(side="left")
+ram_value_label = ctk.CTkLabel(
+    ram_header, text=f"{saved_ram} GB",
+    font=("Arial", 12, "bold"), text_color=C["green"]
 )
-server_entry.pack(fill="x", padx=22, pady=(0, 18))
+ram_value_label.pack(side="right")
+ram_slider = ctk.CTkSlider(
+    main_panel, from_=2, to=MAX_RAM, number_of_steps=max(1, MAX_RAM - 2),
+    height=18, progress_color=C["green"], button_color=C["green"],
+    button_hover_color=C["green_hover"], fg_color=C["panel3"],
+    command=lambda value: ram_value_label.configure(text=f"{int(round(value))} GB")
+)
+ram_slider.pack(fill="x", padx=27, pady=(4, 0))
+ram_slider.set(saved_ram)
+ctk.CTkLabel(
+    main_panel, text=f"System memory detected: {TOTAL_RAM} GB  •  Keep some RAM for Windows",
+    font=("Arial", 9), text_color=C["muted2"]
+).pack(anchor="w", padx=27, pady=(4, 0))
+
+# Optional server
+ctk.CTkLabel(
+    main_panel, text="QUICK CONNECT SERVER  (OPTIONAL)",
+    font=("Arial", 10, "bold"), text_color=C["muted"]
+).pack(anchor="w", padx=27, pady=(17, 6))
+server_entry = ctk.CTkEntry(
+    main_panel, height=42, corner_radius=10,
+    placeholder_text="server.example:25565",
+    fg_color=C["panel2"], border_color=C["border"],
+    text_color=C["white"], font=("Arial", 11)
+)
+server_entry.pack(fill="x", padx=25)
 server_entry.insert(0, config.get("server", ""))
 
-info_card = make_card(right, "QUICK INFO", "A few things before you press play")
-info_card.pack(fill="x", pady=(0, 14))
-
-info_items = [
-    ("PROFILE", "Offline username"),
-    ("GAME FILES", str(GAME_DIR)),
-    ("AUTHENTICATION", "Offline / test mode"),
-]
-for label, value in info_items:
-    item = ctk.CTkFrame(info_card, fg_color=COLORS["panel_2"], corner_radius=10)
-    item.pack(fill="x", padx=18, pady=(0, 8))
-    ctk.CTkLabel(
-        item, text=label, font=("Arial", 9, "bold"),
-        text_color=COLORS["muted"]
-    ).pack(anchor="w", padx=12, pady=(8, 1))
-    ctk.CTkLabel(
-        item, text=value, font=("Arial", 11),
-        text_color=COLORS["text"], wraplength=300, justify="left"
-    ).pack(anchor="w", padx=12, pady=(0, 8))
-
-note_card = make_card(right, "ABOUT THIS BUILD")
-note_card.pack(fill="both", expand=True)
-ctk.CTkLabel(
-    note_card,
-    text=(
-        "• Downloads official Minecraft version files through "
-        "minecraft-launcher-lib.\n\n"
-        "• Keeps your username, version and server preference locally.\n\n"
-        "• Does not ask for or store Microsoft passwords or tokens.\n\n"
-        "• Offline mode is not Microsoft authentication and may not "
-        "work on servers that require premium accounts."
-    ),
-    font=("Arial", 11), text_color=COLORS["muted"],
-    justify="left", wraplength=310
-).pack(anchor="w", padx=22, pady=(4, 20))
-
-
-# -------------------- LAUNCH AREA --------------------
-
-launch_panel = ctk.CTkFrame(
-    app, fg_color=COLORS["panel"], corner_radius=18,
-    border_width=1, border_color=COLORS["border"]
-)
-launch_panel.pack(fill="x", padx=24, pady=(14, 12))
-
+# Status and launch
+ctk.CTkFrame(main_panel, height=1, fg_color=C["border"]).pack(fill="x", padx=24, pady=(18, 12))
 status_label = ctk.CTkLabel(
-    launch_panel, text="Preparing launcher...",
-    font=("Arial", 11), text_color=COLORS["muted"]
+    main_panel, text="Preparing your adventure...",
+    font=("Arial", 10), text_color=C["muted"],
+    wraplength=365, justify="left"
 )
-status_label.pack(anchor="w", padx=20, pady=(14, 5))
-
+status_label.pack(anchor="w", padx=27, pady=(0, 7))
 progress_bar = ctk.CTkProgressBar(
-    launch_panel, height=8, corner_radius=8,
-    progress_color=COLORS["accent"], fg_color=COLORS["panel_2"]
+    main_panel, height=8, corner_radius=8,
+    progress_color=C["green"], fg_color=C["panel3"]
 )
-progress_bar.pack(fill="x", padx=20, pady=(0, 12))
+progress_bar.pack(fill="x", padx=25, pady=(0, 13))
 progress_bar.set(0)
-
 play_button = ctk.CTkButton(
-    launch_panel, text="▶   PLAY MINECRAFT",
-    height=56, corner_radius=13,
-    font=("Arial", 19, "bold"),
-    fg_color="#229B55", hover_color=COLORS["accent_hover"],
-    text_color="#06130B",
-    command=lambda: install_and_launch()
+    main_panel, text="▶   PLAY MINECRAFT",
+    height=55, corner_radius=12,
+    font=("Arial", 17, "bold"),
+    fg_color="#2DBB68", hover_color=C["green_hover"],
+    text_color="#06150B", command=lambda: install_and_launch()
 )
-play_button.pack(fill="x", padx=20, pady=(0, 18))
-
-footer = ctk.CTkLabel(
-    app, text="MINICRAFT LAUNCHER  •  OFFLINE BUILD",
-    font=("Arial", 9, "bold"), text_color=COLORS["muted"]
+play_button.pack(fill="x", padx=25, pady=(0, 8))
+save_button = ctk.CTkButton(
+    main_panel, text="SAVE SETTINGS",
+    height=34, corner_radius=9,
+    font=("Arial", 10, "bold"),
+    fg_color=C["panel3"], hover_color=C["border"],
+    text_color=C["white"], command=lambda: save_preferences(True)
 )
-footer.pack(pady=(0, 12))
+save_button.pack(fill="x", padx=25)
 
+ctk.CTkLabel(
+    main_panel, text="MINICRAFT 2.0  •  OFFLINE PROFILE",
+    font=("Arial", 8, "bold"), text_color=C["muted2"]
+).pack(side="bottom", pady=13)
 
-# -------------------- VERSION MANAGEMENT --------------------
+# Artwork-side title and small status badge
+hero = ctk.CTkFrame(app, fg_color="transparent")
+hero.place(relx=0.99, rely=0.94, anchor="se")
+ctk.CTkLabel(
+    hero, text="YOUR WORLD. YOUR ADVENTURE.",
+    font=("Arial", 16, "bold"), text_color=C["white"]
+).pack(anchor="e")
+ctk.CTkLabel(
+    hero, text="Explore the castle. Build your legend.",
+    font=("Arial", 11), text_color="#D5DFEA"
+).pack(anchor="e", pady=(3, 0))
+
 
 def load_versions():
-    global versions_loaded
     refresh_button.configure(state="disabled")
     version_box.configure(state="disabled")
-    set_status("Checking available Minecraft versions...")
+    set_status("Fetching Minecraft release versions...")
 
     def worker():
-        global versions_loaded, version_values
         try:
             all_versions = mc.utils.get_version_list()
             releases = [
@@ -338,39 +414,49 @@ def load_versions():
                 if item.get("type") == "release" and item.get("id")
             ]
             if not releases:
-                raise RuntimeError("No release versions were returned.")
-
-            version_values = releases
+                raise RuntimeError("No Minecraft release versions were returned.")
+            latest = mc.utils.get_latest_version().get("release")
 
             def finish():
-                global versions_loaded
-                version_box.configure(values=version_values, state="readonly")
-                current = config.get("version", "")
-                if current in version_values:
-                    version_box.set(current)
-                else:
-                    try:
-                        latest = mc.utils.get_latest_version().get("release")
-                    except Exception:
-                        latest = None
-                    version_box.set(latest if latest in version_values else version_values[0])
-                versions_loaded = True
+                global version_values
+                version_values = releases
+                version_box.configure(values=releases, state="readonly")
+                wanted = config.get("version", "")
+                version_box.set(wanted if wanted in releases else (
+                    latest if latest in releases else releases[0]
+                ))
                 refresh_button.configure(state="normal")
-                set_status(f"{len(version_values)} release versions ready.")
-
+                set_status(f"{len(releases)} Minecraft releases ready.")
             ui(finish)
         except Exception as error:
-            logging.exception("Loading versions failed")
+            logging.exception("Version list request failed")
             ui(lambda: (
-                refresh_button.configure(state="normal"),
                 version_box.configure(state="normal"),
+                refresh_button.configure(state="normal"),
                 set_status(f"Could not load versions: {error}", True)
             ))
-
     threading.Thread(target=worker, daemon=True).start()
 
 
-# -------------------- INSTALL AND LAUNCH --------------------
+def parse_server(value):
+    value = value.strip()
+    if not value:
+        return None, None
+    if "://" in value or any(ch.isspace() for ch in value):
+        raise ValueError("Enter a server as hostname or hostname:port.")
+    if value.count(":") > 1:
+        # IPv6 literals are accepted without a port; bracketed IPv6 may include one.
+        if value.startswith("[") and "]:" in value:
+            host, port = value.rsplit(":", 1)
+            return host.strip("[]"), port
+        return value, None
+    if ":" in value:
+        host, port = value.rsplit(":", 1)
+        if not port.isdigit() or not (1 <= int(port) <= 65535):
+            raise ValueError("Server port must be between 1 and 65535.")
+        return host, str(int(port))
+    return value, None
+
 
 def install_and_launch():
     global busy
@@ -380,84 +466,90 @@ def install_and_launch():
     username = username_entry.get().strip()
     version = version_box.get().strip()
     server = server_entry.get().strip()
+    ram = int(round(ram_slider.get()))
 
     if not re.fullmatch(r"[A-Za-z0-9_]{3,16}", username):
         messagebox.showwarning(
-            "Invalid username",
-            "Use 3 to 16 characters: English letters, numbers or underscore."
+            "Invalid player name",
+            "Use 3–16 English letters, numbers or underscores."
         )
         return
-
-    if not version or version in ("Loading versions...", "Select a version"):
+    if not version or version == "Loading versions...":
         messagebox.showwarning("Version required", "Choose a Minecraft version first.")
+        return
+    try:
+        host, port = parse_server(server)
+    except ValueError as error:
+        messagebox.showwarning("Invalid server address", str(error))
         return
 
     save_preferences()
     busy = True
-    play_button.configure(state="disabled", text="PLEASE WAIT...")
+    play_button.configure(state="disabled", text="PREPARING MINECRAFT...")
     refresh_button.configure(state="disabled")
+    save_button.configure(state="disabled")
     set_progress(0)
-    set_status(f"Preparing Minecraft {version}...")
+    set_status(f"Preparing Minecraft {version} with {ram} GB RAM...")
 
     def worker():
-        global busy
         try:
-            logging.info("Starting launch: username=%s version=%s", username, version)
+            logging.info(
+                "Launch requested | version=%s | username=%s | ram=%s",
+                version, username, ram
+            )
 
-            def install_status(value):
+            def on_status(value):
                 set_status(str(value))
 
-            def install_progress(value):
+            def on_progress(value):
                 try:
                     set_progress(float(value) / 100.0)
                 except (TypeError, ValueError):
                     pass
 
-            def install_max(value):
-                try:
-                    maximum = float(value)
-                    if maximum > 0:
-                        set_progress(0)
-                except (TypeError, ValueError):
-                    pass
-
             callback = {
-                "setStatus": install_status,
-                "setProgress": install_progress,
-                "setMax": install_max,
+                "setStatus": on_status,
+                "setProgress": on_progress,
+                "setMax": lambda value: None,
             }
 
-            set_status("Installing or checking game files...")
+            set_status("Downloading or checking game files...")
             mc.install.install_minecraft_version(
                 version, str(GAME_DIR), callback=callback
             )
 
-            set_status("Building offline launch profile...")
+            set_status("Building launch command...")
             options = mc.utils.generate_test_options()
             options["username"] = username
             options["uuid"] = str(uuid.uuid3(
                 uuid.NAMESPACE_DNS, username.lower()
             ))
             options["token"] = ""
-            if server:
-                options["server"] = server
+            options["jvmArguments"] = [
+                f"-Xms{min(2, ram)}G",
+                f"-Xmx{ram}G",
+            ]
+            options["launcherName"] = "MiniCraft"
+            options["launcherVersion"] = APP_VERSION
+            if host:
+                options["server"] = host
+            if port:
+                options["port"] = port
 
             command = mc.command.get_minecraft_command(
                 version, str(GAME_DIR), options
             )
-
-            set_status("Starting Minecraft...")
-            subprocess.Popen(command, cwd=str(GAME_DIR))
-            logging.info("Minecraft process started successfully.")
+            set_status("Starting Minecraft. One moment...")
+            process = subprocess.Popen(command, cwd=str(GAME_DIR))
+            logging.info("Minecraft process created with PID %s", process.pid)
             set_progress(1)
-            set_status("Minecraft started. Have fun! 🦊")
+            set_status("Minecraft launched! Have a great adventure. 🦊")
         except Exception as error:
-            logging.exception("Launch failed")
+            logging.exception("Minecraft launch failed")
             set_status(f"Launch failed: {error}", True)
             ui(lambda: messagebox.showerror(
-                "Launch error",
-                f"Minecraft could not be started.\n\n{error}\n\n"
-                f"More details are saved in:\n{LOG_DIR / 'launcher.log'}"
+                "Minecraft could not start",
+                f"{error}\n\nSee the log file for details:\n{LOG_DIR / 'launcher.log'}"
             ))
         finally:
             def finish():
@@ -465,16 +557,20 @@ def install_and_launch():
                 busy = False
                 play_button.configure(state="normal", text="▶   PLAY MINECRAFT")
                 refresh_button.configure(state="normal")
+                save_button.configure(state="normal")
             ui(finish)
 
     threading.Thread(target=worker, daemon=True).start()
 
 
 def on_close():
-    save_preferences()
-    app.destroy()
+    try:
+        save_preferences()
+    finally:
+        app.destroy()
 
 
 app.protocol("WM_DELETE_WINDOW", on_close)
+refresh_background()
 load_versions()
 app.mainloop()
