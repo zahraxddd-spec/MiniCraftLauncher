@@ -18,7 +18,7 @@ except ImportError:
     Image = None
 
 APP_NAME = "MiniCraft Launcher"
-APP_VERSION = "2.0"
+APP_VERSION = "2.1"
 BASE_DIR = Path(__file__).resolve().parent
 ASSET_DIR = BASE_DIR / "assets"
 BACKGROUND_PATH = ASSET_DIR / "background.png"
@@ -39,17 +39,20 @@ ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("green")
 
 C = {
-    "bg": "#080D18",
-    "panel": "#0B1423",
-    "panel2": "#111E30",
-    "panel3": "#17283B",
-    "green": "#65F09A",
-    "green_hover": "#42D87B",
-    "orange": "#FF8B42",
-    "white": "#F5F8FC",
-    "muted": "#A8B6C8",
-    "muted2": "#71839A",
-    "border": "#31445A",
+    "bg": "#070A13",
+    "panel": "#0B1220",
+    "panel2": "#111B2E",
+    "panel3": "#1A2940",
+    "green": "#8BFFB2",
+    "green_hover": "#59E995",
+    "purple": "#A78BFA",
+    "purple_hover": "#8B6CF0",
+    "orange": "#FF9A52",
+    "cyan": "#55D6FF",
+    "white": "#F7F8FF",
+    "muted": "#B3BED1",
+    "muted2": "#7786A2",
+    "border": "#35415C",
     "red": "#FF6878",
 }
 
@@ -142,8 +145,8 @@ saved_ram = max(2, min(MAX_RAM, saved_ram))
 
 app = ctk.CTk()
 app.title(f"{APP_NAME}  |  {APP_VERSION}")
-app.geometry("1180x760")
-app.minsize(980, 680)
+app.geometry("1280x820")
+app.minsize(1080, 720)
 app.configure(fg_color=C["bg"])
 
 try:
@@ -254,18 +257,18 @@ app.bind("<Configure>", refresh_background)
 
 # Main left-side control surface
 main_panel = ctk.CTkFrame(
-    app, width=430, fg_color=C["panel"], corner_radius=0,
+    app, width=450, fg_color=C["panel"], corner_radius=22,
     border_width=1, border_color=C["border"]
 )
-main_panel.place(x=24, y=24, relheight=0.93)
+main_panel.place(x=28, y=28, relheight=0.93)
 main_panel.pack_propagate(False)
 
 # Brand
 brand = ctk.CTkFrame(main_panel, fg_color="transparent")
 brand.pack(fill="x", padx=25, pady=(24, 16))
 ctk.CTkLabel(
-    brand, text="🦊  MINICRAFT",
-    font=("Arial", 29, "bold"), text_color=C["green"]
+    brand, text="🦊  MINI CRAFT",
+    font=("Segoe UI", 30, "bold"), text_color=C["green"]
 ).pack(anchor="w")
 ctk.CTkLabel(
     brand, text="JAVA EDITION  •  OFFLINE SURVIVAL",
@@ -333,6 +336,23 @@ ram_slider = ctk.CTkSlider(
 )
 ram_slider.pack(fill="x", padx=27, pady=(4, 0))
 ram_slider.set(saved_ram)
+
+def set_ram_preset(value):
+    value = max(2, min(MAX_RAM, int(value)))
+    ram_slider.set(value)
+    ram_value_label.configure(text=f"{value} GB")
+
+ram_presets = ctk.CTkFrame(main_panel, fg_color="transparent")
+ram_presets.pack(fill="x", padx=25, pady=(7, 0))
+preset_values = sorted(set([2, min(4, MAX_RAM), min(6, MAX_RAM), MAX_RAM]))
+for preset in preset_values:
+    ctk.CTkButton(
+        ram_presets, text=f"{preset} GB", height=27, corner_radius=8,
+        font=("Segoe UI", 9, "bold"), fg_color=C["panel3"],
+        hover_color=C["purple_hover"], text_color=C["white"],
+        command=lambda value=preset: set_ram_preset(value)
+    ).pack(side="left", expand=True, fill="x", padx=3)
+
 ctk.CTkLabel(
     main_panel, text=f"System memory detected: {TOTAL_RAM} GB  •  Keep some RAM for Windows",
     font=("Arial", 9), text_color=C["muted2"]
@@ -388,17 +408,44 @@ ctk.CTkLabel(
     font=("Arial", 8, "bold"), text_color=C["muted2"]
 ).pack(side="bottom", pady=13)
 
-# Artwork-side title and small status badge
-hero = ctk.CTkFrame(app, fg_color="transparent")
-hero.place(relx=0.99, rely=0.94, anchor="se")
+# Gaming HUD on the artwork side
+hero = ctk.CTkFrame(
+    app, fg_color=C["panel"], corner_radius=18,
+    border_width=1, border_color=C["border"]
+)
+hero.place(relx=0.975, rely=0.055, anchor="ne")
+
+hero_inner = ctk.CTkFrame(hero, fg_color="transparent")
+hero_inner.pack(padx=20, pady=15)
 ctk.CTkLabel(
-    hero, text="YOUR WORLD. YOUR ADVENTURE.",
-    font=("Arial", 16, "bold"), text_color=C["white"]
+    hero_inner, text="MINICRAFT  /  JAVA EDITION",
+    font=("Segoe UI", 10, "bold"), text_color=C["green"]
 ).pack(anchor="e")
 ctk.CTkLabel(
-    hero, text="Explore the castle. Build your legend.",
-    font=("Arial", 11), text_color="#D5DFEA"
-).pack(anchor="e", pady=(3, 0))
+    hero_inner, text="YOUR WORLD. YOUR ADVENTURE.",
+    font=("Segoe UI", 19, "bold"), text_color=C["white"]
+).pack(anchor="e", pady=(5, 2))
+ctk.CTkLabel(
+    hero_inner, text="Explore the castle. Build your legend.",
+    font=("Segoe UI", 11), text_color="#D5DFEA"
+).pack(anchor="e")
+
+hud = ctk.CTkFrame(app, fg_color=C["panel"], corner_radius=16,
+                   border_width=1, border_color=C["border"])
+hud.place(relx=0.975, rely=0.94, anchor="se")
+hud_row = ctk.CTkFrame(hud, fg_color="transparent")
+hud_row.pack(padx=14, pady=10)
+for title, value, color in [
+    ("PROFILE", "OFFLINE", C["orange"]),
+    ("MEMORY", f"{TOTAL_RAM} GB", C["cyan"]),
+    ("BUILD", APP_VERSION, C["purple"]),
+]:
+    cell = ctk.CTkFrame(hud_row, fg_color=C["panel2"], corner_radius=10)
+    cell.pack(side="left", padx=4)
+    ctk.CTkLabel(cell, text=title, font=("Segoe UI", 8, "bold"),
+                 text_color=C["muted2"]).pack(padx=13, pady=(8, 1))
+    ctk.CTkLabel(cell, text=value, font=("Segoe UI", 11, "bold"),
+                 text_color=color).pack(padx=13, pady=(0, 8))
 
 
 def load_versions():
