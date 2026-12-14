@@ -1,86 +1,48 @@
+# 🦊 MiniCraft Launcher
 
-# 🦊 مینی‌کرافت لانچر | MiniCraft Launcher
+A lightweight Minecraft Java launcher built with Python and CustomTkinter.
 
-یک لانچر سبک و مدرن برای بازی Minecraft Java Edition که با زبان برنامه‌نویسی پایتون ساخته شده است.
+## Features
 
-هدف این پروژه ساخت یک لانچر ساده، زیبا و کاربردی با رابط گرافیکی مدرن است.
+- Modern dark interface with a responsive two-column layout.
+- Loads available Minecraft release versions from the launcher library.
+- Installs missing game files and launches the selected version.
+- Offline/test username profile (not Microsoft authentication).
+- Optional server address passed to the game launch command.
+- Remembers username, selected version and server locally in `launcher_config.json`.
+- Background installation/launch worker so the UI remains responsive.
+- Progress/status feedback and diagnostic log at `logs/launcher.log`.
+- Validates offline usernames before launch.
 
-## ✨ امکانات
+## Requirements
 
-- 🎮 اجرای بازی Minecraft Java Edition
-- 📦 نمایش فهرست نسخه‌های ماینکرافت
-- ⬇️ دانلود خودکار فایل‌های نسخه انتخاب‌شده
-- 👤 پروفایل بازیکن با نام کاربری دلخواه
-- 🌐 امکان وارد کردن آدرس سرور
-- 🎨 رابط گرافیکی تاریک و مدرن
-- 🪟 طراحی شیشه‌ای (Glassmorphism)
-- 🖼️ تصویر پس‌زمینه اختصاصی
-- ⚡ نصب و اجرای بازی در پس‌زمینه
+- Python 3.10 or newer (use a Python version supported by the installed dependencies).
+- Internet connection for fetching version metadata and downloading game files.
+- Java runtime compatible with the selected Minecraft version.
 
-## 🛠️ فناوری‌های استفاده‌شده
-
-- Python
-- CustomTkinter
-- Minecraft Launcher Lib
-- Pillow
-
-## 📥 نصب و اجرا
-
-ابتدا مخزن را دریافت کنید:
+## Install
 
 ```bash
-git clone YOUR_REPOSITORY_URL
-```
-
-وارد پوشه پروژه شوید:
-
-```bash
+git clone https://github.com/zahraxddd-spec/MiniCraftLauncher.git
 cd MiniCraftLauncher
-```
-
-کتابخانه‌های موردنیاز را نصب کنید:
-
-```bash
-pip install -r requirements.txt
-```
-
-لانچر را اجرا کنید:
-
-```bash
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-## 📁 ساختار پروژه
+## Important authentication note
 
-```text
-MiniCraftLauncher/
-│
-├── main.py
-├── requirements.txt
-│
-└── assets/
-    └── background.png
-```
+This build uses the library's offline/test launch options. It does **not** implement Microsoft or Xbox authentication, does not collect passwords, and does not store access or refresh tokens. Offline mode is not a substitute for a licensed Microsoft account and may be rejected by online-mode servers.
 
-## ⚠️ نکات مهم
+A future Microsoft sign-in feature must use the official Microsoft identity flow and securely handle tokens; never paste account passwords, client secrets, or tokens into source code.
 
-- این پروژه در حال توسعه است.
-- ورود آفلاین فعلاً آزمایشی است.
-- ورود آفلاین جایگزین احراز هویت رسمی مایکروسافت نیست.
-- اتصال به سرورها به تنظیمات احراز هویت آن‌ها بستگی دارد.
-- این پروژه برای نسخه Java ماینکرافت طراحی شده است.
+## Local files
 
-## 🚀 برنامه‌های آینده
+- `launcher_config.json` — local preferences (username, version, server only).
+- `logs/launcher.log` — diagnostic log.
+- Minecraft game files are stored in the directory selected by `minecraft-launcher-lib`.
 
-- نوار پیشرفت دانلود بازی
-- مدیریت نسخه‌های جاوا
-- بهبود پروفایل بازیکن
-- انیمیشن‌های گرافیکی
-- تنظیمات اختصاصی لانچر
-- بهینه‌سازی موتور اجرای بازی
-- پشتیبانی از ورود رسمی مایکروسافت
+These local runtime files are excluded from Git by `.gitignore`.
 
----
+## Current status
 
-### 🦊 MiniCraft Launcher
-**سادگی، زیبایی و تجربه‌ای متفاوت از ماینکرافت.**
+This is an evolving project. Test on a clean Windows installation and verify the installed Java runtime before distributing builds.
