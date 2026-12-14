@@ -17,3 +17,6 @@ dist/
 # IDE
 .vscode/
 .idea/
+
+# Generated local launcher icon
+assets/minicraft.ico
