@@ -146,7 +146,7 @@ saved_ram = max(2, min(MAX_RAM, saved_ram))
 app = ctk.CTk()
 app.title(f"{APP_NAME}  |  {APP_VERSION}")
 app.geometry("1280x820")
-app.minsize(1080, 720)
+app.minsize(1080, 760)
 app.configure(fg_color=C["bg"])
 
 try:
