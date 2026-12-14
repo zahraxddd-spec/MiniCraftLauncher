@@ -2,11 +2,12 @@
 
 A Minecraft Java launcher built with Python, CustomTkinter and minecraft-launcher-lib.
 
-## Version 2.0
+## Version 2.1 — Neon Gaming UI
 
 - Castle-and-fox artwork background from `assets/background.png`.
 - Creates a Windows application icon from the included artwork on first run.
-- Dark themed launcher interface with a compact control panel.
+- Refreshed neon gaming visual theme with a rounded control panel, purple/green/cyan accents and a right-side gaming HUD.
+- Quick RAM preset buttons alongside the detailed RAM slider.
 - Detects installed system RAM and provides a working RAM allocation slider.
 - Saves player name, selected Minecraft release, optional quick-connect server and RAM amount locally.
 - Loads official Minecraft release metadata and installs missing game files.
@@ -50,3 +51,5 @@ A future Microsoft sign-in feature must use the official Microsoft identity flow
 ## Testing note
 
 This repository update has not yet been executed on the user's Windows computer. Please test the launcher before distributing an EXE build.
+
+The 2.1 UI refresh preserves the existing offline launch flow, version selection, server shortcut, local settings, RAM arguments and background artwork.
